@@ -1,9 +1,13 @@
 import json
 import os
+from pathlib import Path
 import requests
 import time
+from dotenv import load_dotenv
+import random
 
-SERVICO_URL = os.getenv("QUIZ_SERVICE_URL", "http://127.0.0.1:8000").rstrip("/")
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
+SERVICO_URL = (os.getenv("QUIZ_SERVICE_URL") or "http://127.0.0.1:8000").rstrip("/")
 
 # formato = http://[endereco]:[porta]/[operação]?[parametros]
 # Conexão deve ser realizada para o Balanceador de Carga
@@ -44,11 +48,12 @@ def cliente():
                 input("\n\nPressione Enter para voltar à Tela Inicial ")
                 estado = 'inicio'
 
-            elif codigo == 1:
+            elif codigo == 1: # Nickname inválido
                 pass
             
             elif codigo == 0:
-                resultado, pontos = ciclo_perguntas(dado)
+                partida_id, nome_jogador = dado
+                resultado, pontos = ciclo_perguntas(partida_id, nome_jogador)
                 pontuacao = pontos
                 if resultado == 2: # Erro
                     input("\n\nPressione Enter para voltar à Tela Inicial ")
@@ -195,7 +200,7 @@ def nickname():
 
         if resposta.status_code == 201:
             dados = resposta.json()
-            return 0, dados.get("partida_id") # Sucesso
+            return 0, (dados.get("partida_id"), nickname) # Sucesso
 
         elif resposta.status_code == 400:
             dados = resposta.json()
@@ -220,7 +225,7 @@ def nickname():
         return 2, None
 
 
-def ciclo_perguntas(partida_id):
+def ciclo_perguntas(partida_id, nome_jogador):
     """Implementa a partida realizando o ciclo de perguntas ao usuário"""
     url_pergunta = f"{SERVICO_URL}/pergunta?partida_id={partida_id}" # Get
     url_resposta = f"{SERVICO_URL}/responder?partida_id={partida_id}" # Post
@@ -241,6 +246,7 @@ def ciclo_perguntas(partida_id):
             return 2, pontuacao
         
         nivel = dados["ordem"]
+        nivel_texto = dados["nivel"]
         enunciado = dados["enunciado"]
         questao_id = dados["questao_id"]
 
@@ -248,6 +254,7 @@ def ciclo_perguntas(partida_id):
         alternativas['b'] = dados["alternativas"]["b"]
         alternativas['c'] = dados["alternativas"]["c"]
         alternativas['d'] = dados["alternativas"]["d"]
+        mapa_alt = __criar_mapa_alternativas()
 
         ajudas["meio_a_meio"] = dados["ajudas_disponiveis"]["meio_a_meio"]
         ajudas["pulo"] = dados["ajudas_disponiveis"]["pulo"]
@@ -257,7 +264,10 @@ def ciclo_perguntas(partida_id):
         respondida = False
         passe_livre_usado = False
         while not respondida:
-            opcao = realizar_pergunta(nivel, enunciado, alternativas, ajudas)
+            alternativas_exibidas = {
+                letra: alternativas[orig] for letra, orig in mapa_alt.items()
+                }
+            opcao = realizar_pergunta(nivel, nivel_texto, nome_jogador, pontuacao, enunciado, alternativas_exibidas, ajudas)
             if opcao in ('1', '2', '3'):
                 try:
                     payload = {
@@ -278,8 +288,10 @@ def ciclo_perguntas(partida_id):
                         elif dados["tipo_ajuda"] == "pulo":
                             questao_id = dados["questao_id"]
                             nivel = dados["ordem"]
+                            nivel_texto = dados["nivel"]
                             enunciado = dados["enunciado"]
                             alternativas = dados["alternativas"]
+                            mapa_alt = __criar_mapa_alternativas()
                             tempo_inicio = time.perf_counter()
                             print("\nPergunta pulada. Uma nova pergunta do mesmo nível foi sorteada.")
                         elif dados["tipo_ajuda"] == "passe_livre":
@@ -313,7 +325,7 @@ def ciclo_perguntas(partida_id):
                     payload = {
                         "partida_id":partida_id,
                         "questao_id":questao_id,
-                        "alternativa_escolhida":opcao,
+                        "alternativa_escolhida": mapa_alt[opcao],
                         "tempo_segundos":tempo_final-tempo_inicio,
                     }
 
@@ -389,20 +401,20 @@ def obter_pergunta(url_pergunta):
         return 1, None
 
 
-def realizar_pergunta(nivel, enunciado, alternativas, ajudas):
+def realizar_pergunta(ordem, nivel_texto, nome_jogador, pontuacao, enunciado, alternativas, ajudas):
     """Imprime as opções disponíveis na resposta da pergunta e captura a escolha do usuário"""
-    if nivel < 4:
-        c = 'Ψ'
-    elif nivel < 7:
-        c = '✺'
-    elif nivel < 10:
-        c = '⊬'
-    else:
-        c = 'ғ̶ᴘ̶ᴇ̶'
+    nomes_nivel = {
+        "facil": ("Ψ", "Fácil"),
+        "medio": ("✺", "Médio"),
+        "dificil": ("⊬", "Difícil"),
+        "final": ("ғ̶ᴘ̶ᴇ̶", "Final"),
+    }
+    c, nome_nivel = nomes_nivel.get(nivel_texto, ("?", nivel_texto))
 
     escolhas = []
 
-    print(f"\n{c} Pergunta {nivel}: {enunciado}")
+    print(f"\nJogador: {nome_jogador} | Pontuação: {pontuacao} pontos")
+    print(f"{c} Pergunta {ordem} de 10 (Nível: {nome_nivel}): {enunciado}")
     for alt in alternativas.keys():
         if alternativas[alt] != "":
             escolhas.append(alt)
@@ -417,10 +429,10 @@ def realizar_pergunta(nivel, enunciado, alternativas, ajudas):
         i += 1
 
     escolhas_txt = " ".join(escolhas)
-    opcao = input(f"\nDigite a sua escolha {escolhas_txt}: ").strip()
+    opcao = input(f"\nDigite a sua escolha {escolhas_txt}: ").strip().lower()
     while not opcao or opcao[0] not in escolhas:
         print("Escolha inválida!")
-        opcao = input(f"Digite a sua escolha {escolhas_txt}: ").strip()
+        opcao = input(f"Digite a sua escolha {escolhas_txt}: ").strip().lower()
     
     return opcao[0]
 
@@ -503,6 +515,16 @@ def __delay(mensagem=None, tempo=3):
     for i in range(tempo, 0, -1):
         print(i)
         time.sleep(1)
+
+def __criar_mapa_alternativas():
+    letras = ['a', 'b', 'c', 'd']
+    random.shuffle(letras)
+    return {
+        'a': letras[0],
+        'b': letras[1],
+        'c': letras[2],
+        'd': letras[3],
+    }
 
 if __name__ == "__main__":
     cliente()

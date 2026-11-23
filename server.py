@@ -544,7 +544,7 @@ class ServidorREST(BaseHTTPRequestHandler):
                             "ajudas_disponiveis": {
                                 "meio_a_meio": False,
                                 "pulo": not pulo_usado,
-                                "passe_livre": not passe_usado,
+                                "passe_livre": not passe_usado and ordem_atual < 10,
                             },
                         })
                     case "pulo":
@@ -596,7 +596,7 @@ class ServidorREST(BaseHTTPRequestHandler):
                             "ajudas_disponiveis": {
                                 "meio_a_meio": not meio_usada,
                                 "pulo": False,
-                                "passe_livre": not passe_usado,
+                                "passe_livre": not passe_usado and ordem_atual < 10,
                             },
                         })
                     case "passe_livre":
