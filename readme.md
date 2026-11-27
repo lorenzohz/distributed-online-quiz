@@ -71,6 +71,16 @@ As bibliotecas externas necessárias são:
 - `python-dotenv`: leitura do arquivo `.env`
 - `requests`: chamadas HTTP no cliente
 
+**Dependências do sistema (Linux - Ubuntu/Debian):**
+Antes de instalar as dependências Python, instale os pacotes necessários para compilar o `psycopg2`:
+
+```bash
+sudo apt update
+sudo apt install libpq-dev python3-dev build-essential
+```
+
+O pacote `libpq-dev` fornece o executável `pg_config`, necessário para a instalação do `psycopg2`.
+
 Na raiz do projeto, crie o ambiente virtual e instale tudo de uma vez:
 
 **Windows (PowerShell):**
